@@ -1,0 +1,23 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")/.."
+if [ -f "$HOME/.agents/bin/check-clutter" ]; then
+  python3 -I "$HOME/.agents/bin/check-clutter"
+fi
+out=$(python3 -I -m unittest discover -s tests 2>&1) || { echo "$out" >&2; exit 1; }
+if [ "${1:-}" = "--full" ]; then
+  output=$(python3 scripts/demo) || exit 1
+  echo "$output" | grep -q '^# Relay · PASS$'
+  echo "$output" | grep -q '^Changed since save: shipping.py$'
+  python3 - <<'PY'
+import re
+from pathlib import Path
+for path in [*Path(".").glob("README*.md"), *Path("docs/product").rglob("*.md")]:
+    for link in re.findall(r'\]\(([^)]+)\)', path.read_text(encoding="utf8")):
+        if link.startswith("https://"):
+            continue
+        if not (path.parent / link).is_file():
+            raise SystemExit("Broken link in %s: %s" % (path, link))
+PY
+fi
+echo "scripts/check ${1:-quick} OK — $(echo "$out" | grep '^Ran ')"

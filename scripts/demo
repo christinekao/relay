@@ -1,0 +1,34 @@
+#!/usr/bin/env python3
+"""Run the README example without touching the caller's repository."""
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+
+relay = [sys.executable, str(Path(__file__).resolve().parents[1] / "src" / "relay.py")]
+env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+with tempfile.TemporaryDirectory() as folder:
+    env.update(HOME=folder, GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull)
+
+    def run(*args):
+        return subprocess.run(args, cwd=folder, env=env, check=False).returncode
+
+    git = ["git", "-c", "user.name=Demo", "-c", "user.email=demo@example.invalid",
+           "-c", "core.hooksPath=/dev/null"]
+    source = Path(folder) / "shipping.py"
+    source.write_text("def free(total): return total >= 50\n")
+    (Path(folder) / "check.py").write_text(
+        "from shipping import free\nif not free(50): raise SystemExit(1)\n")
+    if (run(*git, "init", "-q") or run(*git, "add", "shipping.py", "check.py")
+            or run(*git, "commit", "-qm", "Free shipping")):
+        sys.exit("Could not prepare the demo repository.")
+    print("01  Before the switch", flush=True)
+    if run(*relay, "save", "shipping.py", "check.py", "--goal", "Free shipping from $50",
+           "--tried", "A strict > excluded $50. Switched to >=.",
+           "--next", "Add the $49 case.", "--run", "python3", "check.py"):
+        sys.exit("Expected the first check to pass.")
+    print("\n02  A later edit changes >= to > without a commit\n", flush=True)
+    source.write_text("def free(total): return total > 50\n")
+    if run(*relay, "resume") != 2:
+        sys.exit("Expected a stale handoff.")
